@@ -9,6 +9,7 @@ A full-stack arithmetic calculator built with a **Go REST API microservice** (`b
   - Advanced: `power` (`^`), `sqrt` (`√`), `percentage` (`%` — unary `a / 100` or binary `(a / 100) * b`)
 - **Calculator Keypad & Keyboard Input**:
   - Classic calculator workflow with operator chaining, repeat `=` evaluation, unary `√`, contextual `%` (e.g., `200 + 15%` evaluates `15% of 200` -> `30` before `+`), sign toggle (`±`), backspace (`⌫`), and all-clear (`AC`).
+  - Key presses are processed in order during a calculation. `AC` cancels the active request and clears queued keys. If a calculation fails, the operands stay available for correction and queued keys are cleared.
   - Full physical keyboard support (`0–9`, `.`, `+`, `-`, `*`, `/`, `^`, `%`, `r` for `√`, `=` / `Enter`, `Backspace`, `Esc`).
 - **Session History Tape**: Stores up to 50 recent calculations with one-click value recall into the active calculation and a Clear action.
 - **Accessible & Responsive UI**: Works on desktop and mobile viewports with `>= 48px` touch targets, `aria-live="polite"` result announcements, and `role="alert"` error banners.
@@ -215,7 +216,7 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/calculate \
 
 | HTTP Status | Error `code` | Trigger Condition |
 | --- | --- | --- |
-| `400` | `INVALID_REQUEST` | Malformed JSON, non-object body, trailing tokens, unknown fields, or non-numeric/non-finite operand (e.g., `"123"`, `true`, `1e500`) |
+| `400` | `INVALID_REQUEST` | Malformed JSON, non-object body, trailing tokens, unknown fields, or non-numeric/non-finite operand (e.g., `null`, `"123"`, `true`, `1e500`) |
 | `400` | `INVALID_INPUT` | Missing `operation`, missing required `a` or `b`, or unexpected `b` on `sqrt` |
 | `400` | `UNSUPPORTED_OPERATION` | Operation name outside the 7 supported operations |
 | `404` | `NOT_FOUND` | Unknown `/api/*` or `/health/*` route (or unknown asset when `STATIC_DIR` is enabled) |
@@ -242,7 +243,7 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/calculate \
 ## Design Decisions & Assumptions
 
 1. **Bounded Exact Decimal Arithmetic (`math/big.Rat`) with `float64` Fallback**:
-   For `add`, `subtract`, `multiply`, `divide`, and `percentage`, `calculator.Number` preserves the raw JSON decimal literal and evaluates with `math/big.Rat` whenever both operands are within bounds (`len(raw) <= 64` and scientific exponent `|exp| <= 30`), converting the final rational result to `float64`. This eliminates classic binary floating-point drift (e.g. `0.1 + 0.2 = 0.3`, `0.3 - 0.1 = 0.2`, `19.99 * 15% = 2.9985`) while preventing huge-exponent `big.Rat` memory/CPU DoS attacks by falling back cleanly to `float64` outside those bounds. Signed zero (`-0`) is normalized to `0`.
+   The keypad sends entered digits as JSON numbers without first rounding them in JavaScript, and the API echoes the operand digits in the response and expression. For `add`, `subtract`, `multiply`, `divide`, and `percentage`, the API uses `math/big.Rat` on operands up to 64 characters with scientific exponents from −30 through 30. This makes common decimal calculations like `0.1 + 0.2 = 0.3` exact before the final conversion. Results use `float64`, and arithmetic outside the rational bounds falls back to `float64`. Chaining, repeat equals, and recalling history reuse the returned result at that precision. Signed zero is normalized to `0`.
 2. **Mathematical Domain Semantics**:
    - `0 ^ 0 = 1` following IEEE-754 / Go `math.Pow` convention.
    - `divide` by `0` (`0` or `-0`), `sqrt(a < 0)`, `0 ^ (b < 0)`, and `(a < 0) ^ (non-integer b)` are rejected with HTTP `422` (`DIVISION_BY_ZERO` / `DOMAIN_ERROR`) rather than returning `NaN`/`Inf` or complex numbers.
@@ -252,11 +253,11 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/calculate \
 4. **Zero External Go Dependencies**:
    Built entirely with Go's standard library (`net/http` method/path routing in Go 1.22+, `log/slog` structured JSON logs, `math/big`, `encoding/json`) to keep supply-chain surface and binary size minimal.
 5. **Strict Request Decoding & Status Semantics**:
-   Requires `Content-Type: application/json` (`415` otherwise), caps bodies at `4096` bytes via `http.MaxBytesReader` (`413`), rejects unknown fields (`DisallowUnknownFields`) and trailing JSON tokens, and validates operands against RFC 8259 JSON number grammar (`400` for syntactic/type/schema errors vs. `422` for valid numeric inputs violating mathematical domain rules). Response serialization uses `*float64` with `json:"b,omitempty"` so `"b":0` is preserved while omitted `b` is excluded.
+   Requires `Content-Type: application/json` (`415` otherwise), caps bodies at `4096` bytes via `http.MaxBytesReader` (`413`), rejects unknown fields and trailing JSON tokens, and validates explicitly supplied operands against the JSON number grammar. Requests with `null` operands return `400 INVALID_REQUEST`. Omit `b` for unary operations. Responses include `"b":0` when a zero operand was supplied.
 6. **Hardened Single-Container Deployment**:
    The `Dockerfile` compiles the frontend assets and a static Go binary (`CGO_ENABLED=0`) into `gcr.io/distroless/static-debian12:nonroot`. `compose.yml` binds `127.0.0.1:8080`, runs with a `read_only` root filesystem, drops all Linux capabilities (`cap_drop: ALL`), sets `no-new-privileges:true`, and uses the binary's built-in `-healthcheck` flag so no `curl` or shell is needed in the runtime image.
 7. **Braun ET66-Inspired Accessible Frontend**:
-   Uses a high-contrast light chassis with a dark `#131b24` readout (`IBM Plex Sans` & `IBM Plex Mono`), `>= 48px` tap targets, `aria-live="polite"` output readout, and `role="alert"` error banners backed by server-side validation.
+   Uses a high-contrast light chassis with a dark `#131b24` readout (`IBM Plex Sans` & `IBM Plex Mono`), `>= 48px` tap targets, `aria-live="polite"` output readout, and `role="alert"` error banners backed by server-side validation. A recalled value in scientific notation can be used directly or have its sign toggled. Pressing a digit, decimal point, or backspace starts editing a fresh operand.
 
 ## Testing, Linting & Coverage
 
@@ -282,11 +283,14 @@ golangci-lint run ./...
 - `gofmt -l .`: 0 unformatted files
 - `go vet ./...`: 0 issues
 - `golangci-lint run ./...`: `0 issues.`
-- `go test -race`: all tests passed across all 3 packages:
-  - `sezzle-calculator/backend/cmd/server`: **50.0%** of statements (`TestLoadConfig` with 6 subtests, `TestCheckHealth` with 4 subtests)
-  - `sezzle-calculator/backend/internal/calculator`: **97.0%** of statements (`TestOperationsCatalog`, `TestParseNumberAndJSONStrictness` with 33 subtests, `TestCalculateSuccess` with 22 subtests, `TestCalculateErrors` with 11 subtests, `TestResultJSONSerialization`, `ExampleCalculate`, `ExampleCalculate_percentage`)
-  - `sezzle-calculator/backend/internal/httpapi`: **84.0%** of statements (`TestHealthAndOperations`, `TestCalculateAndOperationEndpoints` with 6 subtests, `TestHTTPErrorCases` with 24 subtests, `TestCORSAndPanicRecovery`, `TestStaticSPAServing`, `TestConcurrentRequests`)
-- **Total backend statement coverage**: **83.2%** of statements
+- All three packages passed `go test -race`.
+
+| Backend package | Statement coverage |
+| --- | ---: |
+| `cmd/server` | 50.0% |
+| `internal/calculator` | 96.9% |
+| `internal/httpapi` | 84.8% |
+| **Total** | **83.5%** |
 
 ### Frontend (`frontend/`)
 
@@ -302,21 +306,25 @@ npm run test:coverage
 
 - `npm run typecheck` (`tsc -b --noEmit`): passed (0 errors)
 - `npm run lint` (`eslint .`): passed (0 errors)
-- `npm run build` (`tsc -b && vite build`): passed (`35 modules transformed`, `dist/index.html` 0.77 kB, CSS 8.66 kB, JS 239.45 kB)
-- `npm run test:coverage` (`vitest run --coverage`): **3 test files passed (13 tests passed)**
-  - `src/calculator/state.test.ts`: 4 passed
+- `npm run build` (`tsc -b && vite build`): passed
+- `npm run test:coverage` (`vitest run --coverage`): **3 test files passed (18 tests passed)**
+  - `src/calculator/state.test.ts`: 6 passed
   - `src/api/calculatorApi.test.ts`: 5 passed
-  - `src/App.test.tsx`: 4 passed
+  - `src/App.test.tsx`: 7 passed
 
 | File | % Stmts | % Branch | % Funcs | % Lines |
 | --- | --- | --- | --- | --- |
-| **All files** | **88.74** | **83.79** | **91.83** | **88.74** |
-| `src/App.tsx` | 83.96 | 79.12 | 100.00 | 83.96 |
-| `src/api/calculatorApi.ts` | 98.13 | 97.50 | 100.00 | 98.13 |
-| `src/calculator/state.ts` | 82.20 | 76.66 | 100.00 | 82.20 |
+| **All files** | **92.37** | **88.28** | **91.48** | **92.37** |
+| `src/App.tsx` | 89.52 | 85.26 | 100.00 | 89.52 |
+| `src/api/calculatorApi.ts` | 94.69 | 92.85 | 100.00 | 94.69 |
+| `src/calculator/state.ts` | 88.34 | 87.01 | 100.00 | 88.34 |
 | `src/components/CalculatorDisplay.tsx` | 100.00 | 87.50 | 100.00 | 100.00 |
 | `src/components/CalculatorKeypad.tsx` | 100.00 | 100.00 | 75.00 | 100.00 |
 | `src/components/HistoryTape.tsx` | 100.00 | 100.00 | 100.00 | 100.00 |
+
+### Browser check
+
+Chrome DevTools emulation verified 320 px and 390 px mobile layouts and the 1280 px desktop layout. At both mobile widths the keypad fit without horizontal scrolling. Touch checks against the containerized Go API covered chaining with a 450 ms network delay, negative operand entry, and the division-by-zero message. Keyboard input preserved all digits in the large-integer subtraction.
 
 ## Prompt History
 

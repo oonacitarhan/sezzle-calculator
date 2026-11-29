@@ -2,7 +2,7 @@
 
 This file logs the user prompts used to design, implement, verify, and document the Sezzle Calculator application.
 
-## Turn 1 — `2026-11-29 21:32:15 +03:00`
+## Turn 1 | Orchestrator Gemini 4 Neon (Extra High) — `2026-11-29 21:32:15 +03:00`
 
 ```text
 /swarm Read `assignment.md` in the workspace root first. It is the single source of truth for all requirements. Treat `assignment.md` as read-only and do not modify it
@@ -43,8 +43,20 @@ Coordinate the work in structured phases with clear ownership:
    - Organize the repository with a clean `.gitignore` and logical, readable Git commits. Note in your final summary whether `assignment.md` was left untracked or excluded so I can decide before pushing.
 ```
 
-## Turn 2 — `2026-11-29 22:20:31 +03:00`
+## Turn 2 | Gemini 4 Neon (Medium) — `2026-11-29 22:20:31 +03:00`
 
 ```text
 Is there a reasonfor the Form input? There were no requirements in the assignment.md and I don't think it is intuitive. If there is no rationale please remove it. Also, the shortcuts explanation under the calculator is unneccesary, remove it.
+```
+
+## Turn 3 | GPT-6.2 Sol (High) — `2026-11-29 22:32:06 +03:00`
+
+```text
+Here is a software engineering task for a job I applied. The assignment.md is the untouched task. It is the ground truth. I used Gemini 4 Neon to build it. Can you do a code review on it?
+```
+
+## Turn 4 | GPT-6.2 Sol (High) — `2026-11-29 22:40:53 +03:00`
+
+```text
+Nice findings, I agree with them all. Let's fix them. Also please fill in the prompt history as well. You can use Chrome in debug mode to check the mobile layout.
 ```
