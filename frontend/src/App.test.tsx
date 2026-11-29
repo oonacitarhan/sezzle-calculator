@@ -185,9 +185,33 @@ describe('App integration', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('validates Form mode inputs, hides Second number for sqrt, handles optional percentage, and submits to backend', async () => {
+  it('supports power, repeat equals, negative sqrt DOMAIN_ERROR recovery, and omits Form mode & shortcuts hint', async () => {
     const user = userEvent.setup();
     mockFetchSequence([
+      (body) => {
+        expect(body).toEqual({ operation: 'power', a: 2, b: 8 });
+        return {
+          json: {
+            operation: 'power',
+            a: 2,
+            b: 8,
+            result: 256,
+            expression: '2 ^ 8',
+          },
+        };
+      },
+      (body) => {
+        expect(body).toEqual({ operation: 'power', a: 256, b: 8 });
+        return {
+          json: {
+            operation: 'power',
+            a: 256,
+            b: 8,
+            result: 18446744073709551616,
+            expression: '256 ^ 8',
+          },
+        };
+      },
       (body) => {
         expect(body).toEqual({ operation: 'sqrt', a: -9 });
         return {
@@ -200,84 +224,42 @@ describe('App integration', () => {
           },
         };
       },
-      (body) => {
-        expect(body).toEqual({ operation: 'percentage', a: 80 });
-        return {
-          json: {
-            operation: 'percentage',
-            a: 80,
-            result: 0.8,
-            expression: '80%',
-          },
-        };
-      },
     ]);
 
     render(<App />);
 
-    // Switch via ArrowRight keyboard navigation on tablist
-    const keypadTab = screen.getByRole('tab', { name: 'Keypad' });
-    keypadTab.focus();
-    await user.keyboard('{ArrowRight}');
+    expect(screen.queryByRole('tab', { name: 'Form' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Keypad' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Shortcuts:/i)).not.toBeInTheDocument();
 
-    const formTab = screen.getByRole('tab', { name: 'Form' });
-    expect(formTab).toHaveAttribute('aria-selected', 'true');
+    const readout = screen.getByRole('status', { name: 'Calculation result' });
 
-    const firstInput = screen.getByLabelText('First number');
-    const opSelect = screen.getByLabelText('Operation');
-    const submitBtn = screen.getByRole('button', { name: 'Calculate' });
+    // Power: 2 ^ 8 = 256, then repeat equals -> 256 ^ 8
+    await user.click(screen.getByRole('button', { name: '2' }));
+    await user.click(screen.getByRole('button', { name: 'Power' }));
+    await user.click(screen.getByRole('button', { name: '8' }));
+    await user.click(screen.getByRole('button', { name: 'Equals' }));
+    await waitFor(() => expect(readout).toHaveTextContent('256'));
 
-    // Submit empty -> client validation focuses First number and shows alerts
-    await user.click(submitBtn);
-    expect(firstInput).toHaveAttribute('aria-invalid', 'true');
-    expect(firstInput).toHaveFocus();
-    const initialAlerts = screen.getAllByRole('alert');
-    expect(initialAlerts[0]).toHaveTextContent(/Enter a first number/i);
+    await user.click(screen.getByRole('button', { name: 'Equals' }));
+    await waitFor(() =>
+      expect(readout).toHaveTextContent('18446744073709552000'),
+    );
 
-    // Fix First number -> error clears on input
-    await user.type(firstInput, '-9');
-    expect(firstInput).toHaveAttribute('aria-invalid', 'false');
+    // Negative sqrt via +/- and sqrt key -> 422 DOMAIN_ERROR alert, cleared on next digit
+    await user.click(screen.getByRole('button', { name: '9' }));
+    await user.click(screen.getByRole('button', { name: 'Toggle sign' }));
+    await user.click(screen.getByRole('button', { name: 'Square root' }));
 
-    // Select sqrt -> Second number is hidden
-    await user.selectOptions(opSelect, 'sqrt');
-    expect(screen.queryByLabelText(/Second number/i)).not.toBeInTheDocument();
-
-    // Submit negative sqrt -> backend 422 DOMAIN_ERROR alert
-    await user.click(submitBtn);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('DOMAIN_ERROR');
     expect(alert).toHaveTextContent(
       'cannot take square root of a negative number',
     );
 
-    // Changing operation clears stale backend alert banner immediately
-    await user.selectOptions(opSelect, 'percentage');
+    await user.click(screen.getByRole('button', { name: '4' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(
-      screen.getByLabelText('Second number (optional)'),
-    ).toBeInTheDocument();
-    await user.clear(firstInput);
-    await user.type(firstInput, '80');
-    expect(
-      screen.getByText('Unary mode: 80% (80 ÷ 100)'),
-    ).toBeInTheDocument();
-
-    await user.click(submitBtn);
-    const readout = screen.getByRole('status', { name: 'Calculation result' });
-    await waitFor(() => expect(readout).toHaveTextContent('0.8'));
-
-    // Recall from history in Form mode populates First number
-    const historyAside = screen.getByRole('complementary', { name: 'History' });
-    await user.click(
-      within(historyAside).getByRole('button', { name: /Recall 80% = 0\.8/i }),
-    );
-    expect(firstInput).toHaveValue('0.8');
-
-    // Allows pasting valid decimal into Form input
-    const secondInput = screen.getByLabelText('Second number (optional)');
-    await user.click(secondInput);
-    await user.paste('25');
-    expect(secondInput).toHaveValue('25');
+    expect(readout).toHaveTextContent('4');
   });
 
   it('aborts superseded in-flight requests cleanly without showing an error', async () => {

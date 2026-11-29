@@ -26,8 +26,7 @@ export function CalculatorKeypad({
   onEquals,
 }: CalculatorKeypadProps) {
   return (
-    <div className="keypad-wrapper">
-      <div className="keypad-grid" role="group" aria-label="Calculator keypad">
+    <div className="keypad-grid" role="group" aria-label="Calculator keypad">
         <button
           type="button"
           className="key-btn key-util"
@@ -205,10 +204,5 @@ export function CalculatorKeypad({
           .
         </button>
       </div>
-
-      <p className="keyboard-hint">
-        Shortcuts: 0–9, ., +, -, *, /, ^, %, r (√), =, Backspace, Esc
-      </p>
-    </div>
   );
 }

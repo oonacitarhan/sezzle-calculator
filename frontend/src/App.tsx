@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalculatorApiError,
   calculate,
@@ -8,7 +8,6 @@ import type {
   BinaryOperation,
   CalculateRequest,
   CalculateResponse,
-  Operation,
 } from './api/calculatorApi.ts';
 import {
   INITIAL_KEYPAD_STATE,
@@ -19,7 +18,6 @@ import {
   backspace,
   clearAll,
   createHistoryEntry,
-  formatNumericResult,
   inputDecimal,
   inputDigit,
   parseKeypadInput,
@@ -30,44 +28,17 @@ import {
 } from './calculator/state.ts';
 import type { HistoryEntry, KeypadState } from './calculator/state.ts';
 import { CalculatorDisplay } from './components/CalculatorDisplay.tsx';
-import { CalculatorForm } from './components/CalculatorForm.tsx';
-import type { CalculatorFormSubmitPayload } from './components/CalculatorForm.tsx';
 import { CalculatorKeypad } from './components/CalculatorKeypad.tsx';
 import { HistoryTape } from './components/HistoryTape.tsx';
-
-type CalculatorMode = 'keypad' | 'form';
-
-interface FormDisplayState {
-  value: string;
-  expression: string;
-  error: string | null;
-  errorCode: string | null;
-}
 
 interface RepeatBinaryState {
   operation: BinaryOperation;
   b: number;
 }
 
-const INITIAL_FORM_DISPLAY: FormDisplayState = {
-  value: '0',
-  expression: '',
-  error: null,
-  errorCode: null,
-};
-
 const MAX_HISTORY_ENTRIES = 50;
 
 export function App() {
-  const keypadTabId = useId();
-  const formTabId = useId();
-  const keypadPanelId = useId();
-  const formPanelId = useId();
-
-  const keypadTabRef = useRef<HTMLButtonElement>(null);
-  const formTabRef = useRef<HTMLButtonElement>(null);
-
-  const [mode, setMode] = useState<CalculatorMode>('keypad');
   const [keypadState, setKeypadState] = useState<KeypadState>(
     INITIAL_KEYPAD_STATE,
   );
@@ -75,12 +46,6 @@ export function App() {
   const [repeatBinary, setRepeatBinary] = useState<RepeatBinaryState | null>(
     null,
   );
-
-  const [formFirstInput, setFormFirstInput] = useState<string>('');
-  const [formOperation, setFormOperation] = useState<Operation>('add');
-  const [formSecondInput, setFormSecondInput] = useState<string>('');
-  const [formDisplay, setFormDisplay] =
-    useState<FormDisplayState>(INITIAL_FORM_DISPLAY);
 
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -310,111 +275,16 @@ export function App() {
     }
   }, [appendHistory, executeCalculation, reportKeypadError]);
 
-  const clearFormError = useCallback(() => {
-    setFormDisplay((prev) =>
-      prev.error ? { ...prev, error: null, errorCode: null } : prev,
-    );
+  const handleRecallHistory = useCallback((value: number) => {
+    setKeypadErrorCode(null);
+    setKeypadState((prev) => recallValue(prev, value));
   }, []);
-
-  const handleFormFirstInputChange = useCallback(
-    (value: string) => {
-      clearFormError();
-      setFormFirstInput(value);
-    },
-    [clearFormError],
-  );
-
-  const handleFormOperationChange = useCallback(
-    (operation: Operation) => {
-      clearFormError();
-      setFormOperation(operation);
-    },
-    [clearFormError],
-  );
-
-  const handleFormSecondInputChange = useCallback(
-    (value: string) => {
-      clearFormError();
-      setFormSecondInput(value);
-    },
-    [clearFormError],
-  );
-
-  const handleFormSubmit = useCallback(
-    async (payload: CalculatorFormSubmitPayload) => {
-      setFormDisplay((prev) => ({
-        ...prev,
-        error: null,
-        errorCode: null,
-      }));
-      try {
-        const res = await executeCalculation(payload);
-        if (!res) return;
-        setFormDisplay({
-          value: formatNumericResult(res.result),
-          expression: `${res.expression} =`,
-          error: null,
-          errorCode: null,
-        });
-        appendHistory(res);
-      } catch (error) {
-        if (error instanceof CalculatorApiError) {
-          setFormDisplay((prev) => ({
-            ...prev,
-            error: error.message,
-            errorCode: error.code,
-          }));
-          return;
-        }
-        setFormDisplay((prev) => ({
-          ...prev,
-          error: 'Unable to complete the calculation. Please try again.',
-          errorCode: 'ERROR',
-        }));
-      }
-    },
-    [appendHistory, executeCalculation],
-  );
-
-  const handleRecallHistory = useCallback(
-    (value: number) => {
-      if (mode === 'form') {
-        setFormFirstInput(formatNumericResult(value));
-        setFormDisplay((prev) => ({
-          ...prev,
-          error: null,
-          errorCode: null,
-        }));
-        return;
-      }
-      setKeypadErrorCode(null);
-      setKeypadState((prev) => recallValue(prev, value));
-    },
-    [mode],
-  );
 
   const handleClearHistory = useCallback(() => {
     setHistory([]);
   }, []);
 
-  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      event.preventDefault();
-      if (mode === 'keypad') {
-        setMode('form');
-        formTabRef.current?.focus();
-      } else {
-        setMode('keypad');
-        keypadTabRef.current?.focus();
-      }
-    }
-  };
-
   useEffect(() => {
-    if (mode !== 'keypad') {
-      return;
-    }
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
         return;
@@ -508,7 +378,6 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [
-    mode,
     handleBackspace,
     handleBinaryOp,
     handleClear,
@@ -518,16 +387,6 @@ export function App() {
     handlePercentage,
     handleSqrt,
   ]);
-
-  const activeDisplay =
-    mode === 'keypad'
-      ? {
-          value: keypadState.currentInput,
-          expression: keypadState.expressionPreview,
-          error: keypadState.error,
-          errorCode: keypadErrorCode,
-        }
-      : formDisplay;
 
   return (
     <div className="app-shell">
@@ -549,92 +408,26 @@ export function App() {
         >
           <h2 className="visually-hidden">Calculator workspace</h2>
 
-          <div className="chassis-toolbar">
-            <div
-              className="mode-tablist"
-              role="tablist"
-              aria-label="Input mode"
-              onKeyDown={handleTabKeyDown}
-            >
-              <button
-                ref={keypadTabRef}
-                id={keypadTabId}
-                type="button"
-                role="tab"
-                className="mode-tab"
-                aria-selected={mode === 'keypad'}
-                aria-controls={keypadPanelId}
-                tabIndex={mode === 'keypad' ? 0 : -1}
-                onClick={() => setMode('keypad')}
-              >
-                Keypad
-              </button>
-              <button
-                ref={formTabRef}
-                id={formTabId}
-                type="button"
-                role="tab"
-                className="mode-tab"
-                aria-selected={mode === 'form'}
-                aria-controls={formPanelId}
-                tabIndex={mode === 'form' ? 0 : -1}
-                onClick={() => setMode('form')}
-              >
-                Form
-              </button>
-            </div>
-          </div>
-
           <CalculatorDisplay
-            value={activeDisplay.value}
-            expression={activeDisplay.expression}
+            value={keypadState.currentInput}
+            expression={keypadState.expressionPreview}
             isLoading={isLoading}
-            error={activeDisplay.error}
-            errorCode={activeDisplay.errorCode}
+            error={keypadState.error}
+            errorCode={keypadErrorCode}
           />
 
-          <div
-            id={keypadPanelId}
-            role="tabpanel"
-            aria-labelledby={keypadTabId}
-            hidden={mode !== 'keypad'}
-          >
-            {mode === 'keypad' ? (
-              <CalculatorKeypad
-                pendingOp={keypadState.pendingOp}
-                onDigit={handleDigit}
-                onDecimal={handleDecimal}
-                onToggleSign={handleToggleSign}
-                onBackspace={handleBackspace}
-                onClear={handleClear}
-                onBinaryOp={(op) => void handleBinaryOp(op)}
-                onSqrt={() => void handleSqrt()}
-                onPercentage={() => void handlePercentage()}
-                onEquals={() => void handleEquals()}
-              />
-            ) : null}
-          </div>
-
-          <div
-            id={formPanelId}
-            role="tabpanel"
-            aria-labelledby={formTabId}
-            hidden={mode !== 'form'}
-          >
-            {mode === 'form' ? (
-              <CalculatorForm
-                firstInput={formFirstInput}
-                operation={formOperation}
-                secondInput={formSecondInput}
-                isLoading={isLoading}
-                onFirstInputChange={handleFormFirstInputChange}
-                onOperationChange={handleFormOperationChange}
-                onSecondInputChange={handleFormSecondInputChange}
-                onClearServerError={clearFormError}
-                onSubmit={handleFormSubmit}
-              />
-            ) : null}
-          </div>
+          <CalculatorKeypad
+            pendingOp={keypadState.pendingOp}
+            onDigit={handleDigit}
+            onDecimal={handleDecimal}
+            onToggleSign={handleToggleSign}
+            onBackspace={handleBackspace}
+            onClear={handleClear}
+            onBinaryOp={(op) => void handleBinaryOp(op)}
+            onSqrt={() => void handleSqrt()}
+            onPercentage={() => void handlePercentage()}
+            onEquals={() => void handleEquals()}
+          />
         </main>
 
         <HistoryTape

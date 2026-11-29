@@ -7,7 +7,6 @@ import {
   applySqrtSuccess,
   backspace,
   clearAll,
-  describeFormPreview,
   formatNumericResult,
   inputDecimal,
   inputDigit,
@@ -145,16 +144,5 @@ describe('calculator state & validation helpers', () => {
     );
     expect(unaryPct.currentInput).toBe('0.5');
     expect(unaryPct.justEvaluated).toBe(true);
-  });
-
-  it('builds form previews for sqrt, unary percentage, binary percentage, and binary ops', () => {
-    expect(describeFormPreview('sqrt', '9', '')).toBe('Preview: √9');
-    expect(describeFormPreview('percentage', '50', '')).toBe(
-      'Unary mode: 50% (50 ÷ 100)',
-    );
-    expect(describeFormPreview('percentage', '200', '15')).toBe(
-      'Binary mode: 15% of 200',
-    );
-    expect(describeFormPreview('power', '2', '10')).toBe('Preview: 2 ^ 10');
   });
 });

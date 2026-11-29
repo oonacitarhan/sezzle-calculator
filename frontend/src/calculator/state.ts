@@ -4,40 +4,20 @@ import type {
   Operation,
 } from '../api/calculatorApi.ts';
 
-export type OperationArity = 'binary' | 'unary' | 'unary_or_binary';
-
 export interface OperationMetadata {
   id: Operation;
   label: string;
   symbol: string;
-  arity: OperationArity;
-  selectLabel: string;
 }
 
-export const OPERATION_LIST: readonly OperationMetadata[] = [
-  { id: 'add', label: 'Add', symbol: '+', arity: 'binary', selectLabel: 'Add (+)' },
-  { id: 'subtract', label: 'Subtract', symbol: '−', arity: 'binary', selectLabel: 'Subtract (−)' },
-  { id: 'multiply', label: 'Multiply', symbol: '×', arity: 'binary', selectLabel: 'Multiply (×)' },
-  { id: 'divide', label: 'Divide', symbol: '÷', arity: 'binary', selectLabel: 'Divide (÷)' },
-  { id: 'power', label: 'Power', symbol: '^', arity: 'binary', selectLabel: 'Power (xʸ)' },
-  { id: 'sqrt', label: 'Square root', symbol: '√', arity: 'unary', selectLabel: 'Square root (√)' },
-  {
-    id: 'percentage',
-    label: 'Percentage',
-    symbol: '%',
-    arity: 'unary_or_binary',
-    selectLabel: 'Percentage (%)',
-  },
-] as const;
-
 export const OPERATION_META: Record<Operation, OperationMetadata> = {
-  add: OPERATION_LIST[0]!,
-  subtract: OPERATION_LIST[1]!,
-  multiply: OPERATION_LIST[2]!,
-  divide: OPERATION_LIST[3]!,
-  power: OPERATION_LIST[4]!,
-  sqrt: OPERATION_LIST[5]!,
-  percentage: OPERATION_LIST[6]!,
+  add: { id: 'add', label: 'Add', symbol: '+' },
+  subtract: { id: 'subtract', label: 'Subtract', symbol: '−' },
+  multiply: { id: 'multiply', label: 'Multiply', symbol: '×' },
+  divide: { id: 'divide', label: 'Divide', symbol: '÷' },
+  power: { id: 'power', label: 'Power', symbol: '^' },
+  sqrt: { id: 'sqrt', label: 'Square root', symbol: '√' },
+  percentage: { id: 'percentage', label: 'Percentage', symbol: '%' },
 };
 
 const MAX_INPUT_LENGTH = 24;
@@ -395,22 +375,4 @@ export function createHistoryEntry(res: CalculateResponse, id: string): HistoryE
     result: res.result,
     formattedResult: formatNumericResult(res.result),
   };
-}
-
-export function describeFormPreview(
-  operation: Operation,
-  rawA: string,
-  rawB: string,
-): string {
-  const aDisplay = rawA.trim() || 'a';
-  const bDisplay = rawB.trim();
-  if (operation === 'sqrt') {
-    return `Preview: √${aDisplay}`;
-  }
-  if (operation === 'percentage') {
-    return bDisplay
-      ? `Binary mode: ${bDisplay}% of ${aDisplay}`
-      : `Unary mode: ${aDisplay}% (${aDisplay} ÷ 100)`;
-  }
-  return `Preview: ${aDisplay} ${OPERATION_META[operation].symbol} ${bDisplay || 'b'}`;
 }

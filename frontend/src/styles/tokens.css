@@ -42,7 +42,6 @@
   --radius-chassis: 16px;
   --radius-readout: 10px;
   --radius-key: 8px;
-  --radius-pill: 8px;
 
   --shadow-chassis: 0 1px 2px rgba(17, 24, 39, 0.06), 0 8px 24px rgba(17, 24, 39, 0.06);
   --shadow-readout: inset 0 2px 6px rgba(0, 0, 0, 0.35);
