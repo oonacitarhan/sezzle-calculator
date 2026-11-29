@@ -43,14 +43,27 @@ type operationsResponse struct {
 }
 
 type calculateRequest struct {
-	Operation string             `json:"operation"`
-	A         *calculator.Number `json:"a"`
-	B         *calculator.Number `json:"b"`
+	Operation string `json:"operation"`
+	operationRequest
 }
 
 type operationRequest struct {
-	A *calculator.Number `json:"a"`
-	B *calculator.Number `json:"b"`
+	A requestOperand `json:"a"`
+	B requestOperand `json:"b"`
+}
+
+// requestOperand leaves omitted fields unset and validates every explicit value.
+type requestOperand struct {
+	number *calculator.Number
+}
+
+func (o *requestOperand) UnmarshalJSON(data []byte) error {
+	var number calculator.Number
+	if err := number.UnmarshalJSON(data); err != nil {
+		return err
+	}
+	o.number = &number
+	return nil
 }
 
 type errorEnvelope struct {
@@ -143,7 +156,7 @@ func (s *Server) handleCalculate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.executeCalculation(w, calculator.Operation(req.Operation), req.A, req.B)
+	s.executeCalculation(w, calculator.Operation(req.Operation), req.A.number, req.B.number)
 }
 
 func (s *Server) handleOperationByName(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +171,7 @@ func (s *Server) handleOperationByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	op := calculator.Operation(r.PathValue("operation"))
-	s.executeCalculation(w, op, req.A, req.B)
+	s.executeCalculation(w, op, req.A.number, req.B.number)
 }
 
 func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {

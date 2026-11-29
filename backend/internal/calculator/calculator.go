@@ -126,8 +126,8 @@ type Number struct {
 // Result holds the evaluated output and formatted expression of a calculation.
 type Result struct {
 	Operation  Operation `json:"operation"`
-	A          float64   `json:"a"`
-	B          *float64  `json:"b,omitempty"`
+	A          Number    `json:"a"`
+	B          *Number   `json:"b,omitempty"`
 	Result     float64   `json:"result"`
 	Expression string    `json:"expression"`
 }
@@ -185,11 +185,21 @@ func (n *Number) UnmarshalJSON(data []byte) error {
 
 // MarshalJSON implements json.Marshaler.
 func (n Number) MarshalJSON() ([]byte, error) {
-	v := normalizeZero(n.value)
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return nil, ErrInvalidNumber
+	return []byte(n.displayToken()), nil
+}
+
+func (n Number) displayToken() string {
+	raw := n.Raw()
+	if n.value == 0 {
+		mantissa := raw
+		if exponent := strings.IndexAny(raw, "eE"); exponent >= 0 {
+			mantissa = raw[:exponent]
+		}
+		if strings.Trim(mantissa, "-0.") == "" {
+			return "0"
+		}
 	}
-	return []byte(strconv.FormatFloat(v, 'g', -1, 64)), nil
+	return raw
 }
 
 // Operations returns metadata for all supported calculator operations.
@@ -256,19 +266,18 @@ func Calculate(op Operation, a *Number, b *Number) (Result, error) {
 	}
 	resVal = normalizeZero(resVal)
 
-	aVal := a.Float64()
-	var bPtr *float64
+	var bCopy *Number
 	if b != nil {
-		bVal := b.Float64()
-		bPtr = &bVal
+		value := *b
+		bCopy = &value
 	}
 
 	return Result{
 		Operation:  op,
-		A:          aVal,
-		B:          bPtr,
+		A:          *a,
+		B:          bCopy,
 		Result:     resVal,
-		Expression: formatExpression(info, aVal, bPtr),
+		Expression: formatExpression(info, *a, bCopy),
 	}, nil
 }
 
@@ -408,8 +417,8 @@ func toBoundedRat(n Number) (*big.Rat, bool) {
 	return r, true
 }
 
-func formatExpression(info OperationInfo, a float64, b *float64) string {
-	aStr := formatNumber(a)
+func formatExpression(info OperationInfo, a Number, b *Number) string {
+	aStr := a.displayToken()
 	switch info.Name {
 	case OpSqrt:
 		return fmt.Sprintf("%s%s", info.Symbol, aStr)
@@ -417,19 +426,10 @@ func formatExpression(info OperationInfo, a float64, b *float64) string {
 		if b == nil {
 			return fmt.Sprintf("%s%%", aStr)
 		}
-		return fmt.Sprintf("%s%% of %s", formatNumber(*b), aStr)
+		return fmt.Sprintf("%s%% of %s", b.displayToken(), aStr)
 	default:
-		return fmt.Sprintf("%s %s %s", aStr, info.Symbol, formatNumber(*b))
+		return fmt.Sprintf("%s %s %s", aStr, info.Symbol, b.displayToken())
 	}
-}
-
-func formatNumber(v float64) string {
-	v = normalizeZero(v)
-	abs := math.Abs(v)
-	if v == 0 || (abs >= 1e-6 && abs < 1e12) {
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
 func normalizeZero(v float64) float64 {

@@ -232,6 +232,31 @@ func TestCalculateAndOperationEndpoints(t *testing.T) {
 	}
 }
 
+func TestCalculatePreservesOperandDigits(t *testing.T) {
+	ts := newTestServer(t, Config{})
+	const body = `{"operation":"subtract","a":9007199254740993,"b":9007199254740992}`
+	resp, raw := doRequest(t, ts.Client(), http.MethodPost, ts.URL+"/api/v1/calculate", "application/json", body, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/calculate status = %d, want 200; body=%s", resp.StatusCode, raw)
+	}
+	var result struct {
+		A          json.Number `json:"a"`
+		B          json.Number `json:"b"`
+		Result     float64     `json:"result"`
+		Expression string      `json:"expression"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if result.A != "9007199254740993" || result.B != "9007199254740992" || result.Result != 1 ||
+		result.Expression != "9007199254740993 − 9007199254740992" {
+		t.Errorf("unexpected calculation response: %s", raw)
+	}
+	if !bytes.Contains(raw, []byte(`"a":9007199254740993,"b":9007199254740992`)) {
+		t.Errorf("operands must be JSON numbers: %s", raw)
+	}
+}
+
 func TestHTTPErrorCases(t *testing.T) {
 	ts := newTestServer(t, Config{})
 	client := ts.Client()
@@ -364,6 +389,33 @@ func TestHTTPErrorCases(t *testing.T) {
 			body:        `{"operation":"add","b":2}`,
 			wantStatus:  http.StatusBadRequest,
 			wantCode:    "INVALID_INPUT",
+		},
+		{
+			name:        "explicit null a rejected",
+			method:      http.MethodPost,
+			path:        "/api/v1/calculate",
+			contentType: "application/json",
+			body:        `{"operation":"add","a":null,"b":2}`,
+			wantStatus:  http.StatusBadRequest,
+			wantCode:    "INVALID_REQUEST",
+		},
+		{
+			name:        "explicit null b on percentage rejected",
+			method:      http.MethodPost,
+			path:        "/api/v1/calculate",
+			contentType: "application/json",
+			body:        `{"operation":"percentage","a":200,"b":null}`,
+			wantStatus:  http.StatusBadRequest,
+			wantCode:    "INVALID_REQUEST",
+		},
+		{
+			name:        "explicit null b on square root rejected",
+			method:      http.MethodPost,
+			path:        "/api/v1/operations/sqrt",
+			contentType: "application/json",
+			body:        `{"a":4,"b":null}`,
+			wantStatus:  http.StatusBadRequest,
+			wantCode:    "INVALID_REQUEST",
 		},
 		{
 			name:        "missing b operand for binary op",

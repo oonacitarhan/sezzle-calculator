@@ -298,7 +298,7 @@ func TestCalculateSuccess(t *testing.T) {
 			b:        "2e40",
 			hasB:     true,
 			wantRes:  3e40,
-			wantExpr: "1e+40 + 2e+40",
+			wantExpr: "1e40 + 2e40",
 		},
 		{
 			name:     "long decimal token beyond 64 chars falls back cleanly",
@@ -307,7 +307,7 @@ func TestCalculateSuccess(t *testing.T) {
 			b:        "2",
 			hasB:     true,
 			wantRes:  2,
-			wantExpr: "1 × 2",
+			wantExpr: "1." + strings.Repeat("0", 65) + "5 × 2",
 		},
 		{
 			name:     "extreme exponent unary percentage fallback",
@@ -315,7 +315,7 @@ func TestCalculateSuccess(t *testing.T) {
 			a:        "1e40",
 			hasB:     false,
 			wantRes:  1e38,
-			wantExpr: "1e+40%",
+			wantExpr: "1e40%",
 		},
 		{
 			name:     "extreme exponent binary percentage fallback",
@@ -324,7 +324,7 @@ func TestCalculateSuccess(t *testing.T) {
 			b:        "50",
 			hasB:     true,
 			wantRes:  5e39,
-			wantExpr: "50% of 1e+40",
+			wantExpr: "50% of 1e40",
 		},
 		{
 			name:     "extreme exponent subtract fallback",
@@ -333,7 +333,7 @@ func TestCalculateSuccess(t *testing.T) {
 			b:        "2e40",
 			hasB:     true,
 			wantRes:  2e40,
-			wantExpr: "4e+40 − 2e+40",
+			wantExpr: "4e40 − 2e40",
 		},
 		{
 			name:     "extreme exponent divide fallback",
@@ -342,7 +342,7 @@ func TestCalculateSuccess(t *testing.T) {
 			b:        "2e40",
 			hasB:     true,
 			wantRes:  3,
-			wantExpr: "6e+40 ÷ 2e+40",
+			wantExpr: "6e40 ÷ 2e40",
 		},
 	}
 
