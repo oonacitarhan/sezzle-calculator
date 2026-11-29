@@ -1,0 +1,49 @@
+:root {
+  color-scheme: light;
+
+  /* Braun ET66 / Dieter Rams industrial-fintech palette */
+  --bg-canvas: #eef0f3;
+  --bg-chassis: #ffffff;
+  --bg-readout: #131b24;
+
+  --ink-primary: #111827;
+  --ink-muted: #4b5563;
+  --ink-readout: #f8fafc;
+  --ink-readout-muted: #a7b4c4;
+
+  --accent-primary: #4f3cc9;
+  --accent-primary-hover: #412fb5;
+  --accent-primary-active: #35269c;
+  --accent-primary-ink: #ffffff;
+
+  --key-op-bg: #e6e9f4;
+  --key-op-hover: #d8ddf0;
+  --key-op-active: #c8cff0;
+  --key-op-ink: #2e2380;
+
+  --key-num-bg: #f8f9fb;
+  --key-num-hover: #eceff4;
+  --key-num-active: #e2e6ed;
+
+  --key-util-bg: #e5e7eb;
+  --key-util-hover: #d7dbe2;
+  --key-util-active: #c7ccd6;
+
+  --border-subtle: #d1d5db;
+  --border-control: #6b7280;
+
+  --danger-ink: #b91c1c;
+  --danger-bg: #fee2e2;
+  --danger-border: #dc2626;
+
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-chassis: 16px;
+  --radius-readout: 10px;
+  --radius-key: 8px;
+  --radius-pill: 8px;
+
+  --shadow-chassis: 0 1px 2px rgba(17, 24, 39, 0.06), 0 8px 24px rgba(17, 24, 39, 0.06);
+  --shadow-readout: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
