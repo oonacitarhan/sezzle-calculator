@@ -9,8 +9,8 @@ export type Operation = BinaryOperation | 'sqrt' | 'percentage';
 
 export interface CalculateRequest {
   operation: Operation;
-  a: number;
-  b?: number;
+  a: string | number;
+  b?: string | number;
 }
 
 export interface CalculateResponse {
@@ -89,18 +89,25 @@ export interface CalculateOptions {
   baseUrl?: string;
 }
 
+const JSON_NUMBER = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/;
+
+function encodeOperand(value: string | number): string {
+  const token = String(value);
+  if (token.trim() !== token || !JSON_NUMBER.test(token) || !Number.isFinite(Number(token))) {
+    throw new CalculatorApiError('Enter a valid number.', 'INVALID_INPUT', 0);
+  }
+  return token;
+}
+
 export async function calculate(
   payload: CalculateRequest,
   options: CalculateOptions = {},
 ): Promise<CalculateResponse> {
   const url = resolveCalculateUrl(options.baseUrl);
-  const body: Record<string, unknown> = {
-    operation: payload.operation,
-    a: payload.a,
-  };
-  if (payload.b !== undefined) {
-    body.b = payload.b;
-  }
+  // Keep validated decimal literals as JSON numbers without rounding in JavaScript.
+  const a = encodeOperand(payload.a);
+  const b = payload.b === undefined ? '' : `,"b":${encodeOperand(payload.b)}`;
+  const body = `{"operation":${JSON.stringify(payload.operation)},"a":${a}${b}}`;
 
   let response: Response;
   try {
@@ -109,7 +116,7 @@ export async function calculate(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body,
       signal: options.signal,
     });
   } catch (error) {
@@ -126,8 +133,10 @@ export async function calculate(
   let parsed: unknown = null;
   try {
     parsed = await response.json();
-  } catch {
-    parsed = null;
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
   }
 
   if (!response.ok) {

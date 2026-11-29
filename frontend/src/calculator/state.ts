@@ -33,7 +33,7 @@ export interface HistoryEntry {
 
 export interface KeypadState {
   currentInput: string;
-  firstOperand: number | null;
+  firstOperand: string | null;
   pendingOp: BinaryOperation | null;
   waitingForSecondOperand: boolean;
   justEvaluated: boolean;
@@ -61,36 +61,39 @@ export function formatNumericResult(value: number): string {
 }
 
 export type ParseResult =
-  | { ok: true; value: number }
+  | { ok: true; value: string }
   | { ok: false; error: string };
 
-export function parseStrictNumber(raw: string, fieldName = 'value'): ParseResult {
+export function parseKeypadInput(raw: string): ParseResult {
   const trimmed = raw.trim();
   if (!trimmed) {
     return {
       ok: false,
-      error: `Enter a ${fieldName}, such as 12 or -3.5.`,
+      error: 'Enter a number, such as 12 or -3.5.',
     };
   }
   if (!STRICT_NUMBER_REGEX.test(trimmed)) {
     return {
       ok: false,
-      error: `Enter a valid decimal number for ${fieldName} (for example 42 or -3.5).`,
+      error: 'Enter a valid decimal number.',
     };
   }
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) {
+  if (!Number.isFinite(Number(trimmed))) {
     return {
       ok: false,
-      error: `The ${fieldName} is outside the representable numeric range.`,
+      error: 'The number is outside the representable numeric range.',
     };
   }
-  return { ok: true, value: normalizeZero(parsed) };
-}
-
-export function parseKeypadInput(raw: string): number {
-  const parsed = parseStrictNumber(raw);
-  return parsed.ok ? parsed.value : 0;
+  const [mantissa = '', exponent] = trimmed.split(/[eE]/);
+  const negative = mantissa.startsWith('-');
+  const [integer = '', fraction] = mantissa.replace(/^[+-]/, '').split('.');
+  if (!/[1-9]/.test(`${integer}${fraction ?? ''}`)) {
+    return { ok: true, value: '0' };
+  }
+  const whole = integer.replace(/^0+/, '') || '0';
+  const decimal = fraction ? `.${fraction}` : '';
+  const power = exponent === undefined ? '' : `e${exponent}`;
+  return { ok: true, value: `${negative ? '-' : ''}${whole}${decimal}${power}` };
 }
 
 export function inputDigit(state: KeypadState, digit: string): KeypadState {
@@ -117,6 +120,10 @@ export function inputDigit(state: KeypadState, digit: string): KeypadState {
       expressionPreview: '',
       error: null,
     };
+  }
+
+  if (/[eE]/.test(state.currentInput)) {
+    return { ...state, currentInput: digit, error: null };
   }
 
   if (state.currentInput.length >= MAX_INPUT_LENGTH) {
@@ -161,6 +168,10 @@ export function inputDecimal(state: KeypadState): KeypadState {
     };
   }
 
+  if (/[eE]/.test(state.currentInput)) {
+    return { ...state, currentInput: '0.', error: null };
+  }
+
   if (state.currentInput.includes('.') || state.currentInput.length >= MAX_INPUT_LENGTH) {
     return { ...state, error: null };
   }
@@ -174,23 +185,10 @@ export function inputDecimal(state: KeypadState): KeypadState {
 
 export function toggleSign(state: KeypadState): KeypadState {
   if (state.waitingForSecondOperand) {
-    const toggled = state.currentInput.startsWith('-')
-      ? state.currentInput.slice(1)
-      : state.currentInput === '0'
-        ? '-0'
-        : `-${state.currentInput}`;
     return {
       ...state,
-      currentInput: toggled,
+      currentInput: '-0',
       waitingForSecondOperand: false,
-      error: null,
-    };
-  }
-
-  if (state.currentInput === '0') {
-    return {
-      ...state,
-      justEvaluated: false,
       error: null,
     };
   }
@@ -217,6 +215,10 @@ export function backspace(state: KeypadState): KeypadState {
     return {
       ...INITIAL_KEYPAD_STATE,
     };
+  }
+
+  if (/[eE]/.test(state.currentInput)) {
+    return { ...state, currentInput: '0', error: null };
   }
 
   const sliced = state.currentInput.slice(0, -1);
@@ -255,17 +257,16 @@ export function recallValue(state: KeypadState, value: number): KeypadState {
 }
 
 export function stageBinaryOperator(
-  state: KeypadState,
   op: BinaryOperation,
+  firstOperand: string,
 ): KeypadState {
-  const firstOperand = parseKeypadInput(state.currentInput);
   return {
-    currentInput: formatNumericResult(firstOperand),
+    currentInput: firstOperand,
     firstOperand,
     pendingOp: op,
     waitingForSecondOperand: true,
     justEvaluated: false,
-    expressionPreview: `${formatNumericResult(firstOperand)} ${OPERATION_META[op].symbol}`,
+    expressionPreview: `${firstOperand} ${OPERATION_META[op].symbol}`,
     error: null,
   };
 }
@@ -274,11 +275,11 @@ export function switchPendingOperator(
   state: KeypadState,
   op: BinaryOperation,
 ): KeypadState {
-  const base = state.firstOperand ?? parseKeypadInput(state.currentInput);
+  const base = state.firstOperand ?? state.currentInput;
   return {
     ...state,
     pendingOp: op,
-    expressionPreview: `${formatNumericResult(base)} ${OPERATION_META[op].symbol}`,
+    expressionPreview: `${base} ${OPERATION_META[op].symbol}`,
     error: null,
   };
 }
@@ -290,7 +291,7 @@ export function applyChainedOperatorSuccess(
   const formatted = formatNumericResult(res.result);
   return {
     currentInput: formatted,
-    firstOperand: res.result,
+    firstOperand: formatted,
     pendingOp: nextOp,
     waitingForSecondOperand: true,
     justEvaluated: false,
@@ -303,7 +304,7 @@ export function applyEqualsSuccess(res: CalculateResponse): KeypadState {
   const formatted = formatNumericResult(res.result);
   return {
     currentInput: formatted,
-    firstOperand: res.result,
+    firstOperand: null,
     pendingOp: null,
     waitingForSecondOperand: false,
     justEvaluated: true,
@@ -323,14 +324,14 @@ export function applySqrtSuccess(
       currentInput: formatted,
       waitingForSecondOperand: false,
       justEvaluated: false,
-      expressionPreview: `${formatNumericResult(state.firstOperand)} ${OPERATION_META[state.pendingOp].symbol} ${res.expression}`,
+      expressionPreview: `${state.firstOperand} ${OPERATION_META[state.pendingOp].symbol} ${res.expression}`,
       error: null,
     };
   }
 
   return {
     currentInput: formatted,
-    firstOperand: res.result,
+    firstOperand: null,
     pendingOp: null,
     waitingForSecondOperand: false,
     justEvaluated: true,
@@ -351,14 +352,14 @@ export function applyPercentageSuccess(
       currentInput: formatted,
       waitingForSecondOperand: false,
       justEvaluated: false,
-      expressionPreview: `${formatNumericResult(state.firstOperand)} ${OPERATION_META[state.pendingOp].symbol} ${formatted}`,
+      expressionPreview: `${state.firstOperand} ${OPERATION_META[state.pendingOp].symbol} ${formatted}`,
       error: null,
     };
   }
 
   return {
     currentInput: formatted,
-    firstOperand: res.result,
+    firstOperand: null,
     pendingOp: null,
     waitingForSecondOperand: false,
     justEvaluated: true,

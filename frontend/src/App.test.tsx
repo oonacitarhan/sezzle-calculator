@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
@@ -262,40 +262,88 @@ describe('App integration', () => {
     expect(readout).toHaveTextContent('4');
   });
 
-  it('aborts superseded in-flight requests cleanly without showing an error', async () => {
+  it('uses the next digit as a new operand when a chained request is still pending', async () => {
     const user = userEvent.setup();
-    let rejectFirst!: (err: unknown) => void;
-    let callCount = 0;
+    let finishFirst!: (response: Response) => void;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce(Response.json({
+        operation: 'add', a: 5, b: 4, result: 9, expression: '5 + 4',
+      }));
+    render(<App />);
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      callCount += 1;
-      if (callCount === 1) {
-        return new Promise<Response>((_resolve, reject) => {
-          rejectFirst = reject;
-          init?.signal?.addEventListener('abort', () => {
-            reject(new DOMException('Aborted', 'AbortError'));
-          });
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          operation: 'sqrt',
-          a: 25,
-          result: 5,
-          expression: '√25',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    });
+    await user.keyboard('2+3+4=');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[1]?.body).toBe('{"operation":"add","a":2,"b":3}');
 
+    finishFirst(Response.json({
+      operation: 'add', a: 2, b: 3, result: 5, expression: '2 + 3',
+    }));
+    const readout = screen.getByRole('status', { name: 'Calculation result' });
+    await waitFor(() => expect(readout.textContent).toBe('9'));
+    expect(fetchSpy.mock.calls[1]?.[1]?.body).toBe('{"operation":"add","a":5,"b":4}');
+  });
+
+  it('clears queued keys and ignores a late response after All Clear', async () => {
+    const user = userEvent.setup();
+    let finishFirst!: (response: Response) => void;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce(Response.json({
+        operation: 'sqrt', a: 25, result: 5, expression: '√25',
+      }));
     render(<App />);
     const readout = screen.getByRole('status', { name: 'Calculation result' });
 
-    await user.keyboard('9r');
-    await user.keyboard('25r');
+    await user.keyboard('2+3+4={Escape}25r');
+    expect(fetchSpy.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await waitFor(() => expect(readout.textContent).toBe('5'));
 
-    await waitFor(() => expect(readout).toHaveTextContent('5'));
+    await act(async () => {
+      finishFirst(Response.json({
+        operation: 'add', a: 2, b: 3, result: 5, expression: '2 + 3',
+      }));
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('button', { name: /^Recall/ })).toHaveLength(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(typeof rejectFirst).toBe('function');
+  });
+
+  it('sends entered digits as exact JSON operands and displays the returned expression', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
+      '{"operation":"subtract","a":9007199254740993,"b":9007199254740992,"result":1,"expression":"9007199254740993 − 9007199254740992"}',
+    ));
+    render(<App />);
+
+    await user.keyboard('9007199254740993-9007199254740992=');
+    expect(fetchSpy.mock.calls[0]?.[1]?.body).toBe(
+      '{"operation":"subtract","a":9007199254740993,"b":9007199254740992}',
+    );
+    await screen.findByText('9007199254740993 − 9007199254740992 =');
+    expect(screen.getByRole('status', { name: 'Calculation result' }).textContent).toBe('1');
+  });
+
+  it('starts fresh when editing a recalled value in scientific notation', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = mockFetchSequence([
+      () => ({ json: { operation: 'power', a: 10, b: 21, result: 1e21, expression: '10 ^ 21' } }),
+      (body) => {
+        expect(body).toEqual({ operation: 'add', a: 0.2, b: 1 });
+        return { json: { operation: 'add', a: 0.2, b: 1, result: 1.2, expression: '0.2 + 1' } };
+      },
+    ]);
+    render(<App />);
+    const readout = screen.getByRole('status', { name: 'Calculation result' });
+
+    await user.keyboard('10^21=');
+    await user.click(await screen.findByRole('button', { name: /^Recall/ }));
+    expect(readout.textContent).toBe('1e+21');
+    await user.keyboard('.');
+    expect(readout.textContent).toBe('0.');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    await user.keyboard('2+1=');
+    await waitFor(() => expect(readout.textContent).toBe('1.2'));
   });
 });

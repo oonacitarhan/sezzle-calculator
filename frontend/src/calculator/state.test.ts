@@ -10,7 +10,7 @@ import {
   formatNumericResult,
   inputDecimal,
   inputDigit,
-  parseStrictNumber,
+  parseKeypadInput,
   recallValue,
   stageBinaryOperator,
   switchPendingOperator,
@@ -19,25 +19,25 @@ import {
 
 describe('calculator state & validation helpers', () => {
   it('parses valid strict numbers and rejects invalid/infinite strings', () => {
-    expect(parseStrictNumber(' 42.5 ', 'first number')).toEqual({
+    expect(parseKeypadInput(' 42.5 ')).toEqual({
       ok: true,
-      value: 42.5,
+      value: '42.5',
     });
-    expect(parseStrictNumber('-0', 'first number')).toEqual({
+    expect(parseKeypadInput('-0')).toEqual({
       ok: true,
-      value: 0,
+      value: '0',
     });
-    expect(parseStrictNumber('1e3', 'first number')).toEqual({
-      ok: true,
-      value: 1000,
-    });
+    expect(parseKeypadInput('1e3')).toEqual({ ok: true, value: '1e3' });
+    expect(parseKeypadInput('-.1')).toEqual({ ok: true, value: '-0.1' });
+    expect(parseKeypadInput('9007199254740993.')).toEqual({ ok: true, value: '9007199254740993' });
 
-    expect(parseStrictNumber('', 'first number').ok).toBe(false);
-    expect(parseStrictNumber('abc', 'first number').ok).toBe(false);
-    expect(parseStrictNumber('Infinity', 'first number').ok).toBe(false);
-    expect(parseStrictNumber('NaN', 'first number').ok).toBe(false);
-    expect(parseStrictNumber('0x10', 'first number').ok).toBe(false);
-    expect(parseStrictNumber('1e500', 'first number').ok).toBe(false);
+    expect(parseKeypadInput('').ok).toBe(false);
+    expect(parseKeypadInput('abc').ok).toBe(false);
+    expect(parseKeypadInput('Infinity').ok).toBe(false);
+    expect(parseKeypadInput('NaN').ok).toBe(false);
+    expect(parseKeypadInput('0x10').ok).toBe(false);
+    expect(parseKeypadInput('1e500').ok).toBe(false);
+    expect(parseKeypadInput('1e+21.').ok).toBe(false);
   });
 
   it('normalizes -0 when formatting numeric results', () => {
@@ -65,7 +65,7 @@ describe('calculator state & validation helpers', () => {
     s = backspace(s);
     expect(s.currentInput).toBe('0');
 
-    s = stageBinaryOperator(inputDigit(s, '8'), 'add');
+    s = stageBinaryOperator('add', '8');
     expect(s.waitingForSecondOperand).toBe(true);
     expect(s.expressionPreview).toBe('8 +');
 
@@ -81,12 +81,30 @@ describe('calculator state & validation helpers', () => {
     expect(s).toEqual(INITIAL_KEYPAD_STATE);
   });
 
+  it('starts a signed second operand at negative zero', () => {
+    const staged = stageBinaryOperator('add', '5');
+    const negative = toggleSign(staged);
+    expect(negative.currentInput).toBe('-0');
+    expect(inputDigit(negative, '2').currentInput).toBe('-2');
+    expect(toggleSign(negative).currentInput).toBe('0');
+    expect(inputDigit(toggleSign(INITIAL_KEYPAD_STATE), '5').currentInput).toBe('-5');
+  });
+
+  it('starts fresh for digit, decimal, and backspace on scientific notation', () => {
+    const recalled = recallValue(stageBinaryOperator('add', '2'), 1e21);
+    expect(inputDigit(recalled, '4').currentInput).toBe('4');
+    expect(inputDecimal(recalled).currentInput).toBe('0.');
+    expect(backspace(recalled).currentInput).toBe('0');
+    expect(inputDigit(recalled, '4').pendingOp).toBe('add');
+    expect(toggleSign(recalled).currentInput).toBe('-1e+21');
+  });
+
   it('applies chained operator, equals, sqrt, and unary/contextual percentage results', () => {
     const chained = applyChainedOperatorSuccess(
       { operation: 'add', a: 5, b: 3, result: 8, expression: '5 + 3' },
       'multiply',
     );
-    expect(chained.firstOperand).toBe(8);
+    expect(chained.firstOperand).toBe('8');
     expect(chained.pendingOp).toBe('multiply');
     expect(chained.waitingForSecondOperand).toBe(true);
     expect(chained.expressionPreview).toBe('8 ×');
@@ -111,13 +129,9 @@ describe('calculator state & validation helpers', () => {
     expect(unarySqrt.currentInput).toBe('3');
     expect(unarySqrt.justEvaluated).toBe(true);
 
-    const staged = stageBinaryOperator(
-      inputDigit(INITIAL_KEYPAD_STATE, '200'.slice(0, 1)),
-      'add',
-    );
-    const withFirst200 = { ...staged, firstOperand: 200 };
+    const staged = stageBinaryOperator('add', '200');
     const contextualPct = applyPercentageSuccess(
-      withFirst200,
+      staged,
       {
         operation: 'percentage',
         a: 200,
@@ -129,7 +143,7 @@ describe('calculator state & validation helpers', () => {
     );
     expect(contextualPct.currentInput).toBe('30');
     expect(contextualPct.pendingOp).toBe('add');
-    expect(contextualPct.firstOperand).toBe(200);
+    expect(contextualPct.firstOperand).toBe('200');
     expect(contextualPct.expressionPreview).toBe('200 + 30');
 
     const unaryPct = applyPercentageSuccess(

@@ -33,7 +33,7 @@ import { HistoryTape } from './components/HistoryTape.tsx';
 
 interface RepeatBinaryState {
   operation: BinaryOperation;
-  b: number;
+  b: string;
 }
 
 const MAX_HISTORY_ENTRIES = 50;
@@ -43,242 +43,191 @@ export function App() {
     INITIAL_KEYPAD_STATE,
   );
   const [keypadErrorCode, setKeypadErrorCode] = useState<string | null>(null);
-  const [repeatBinary, setRepeatBinary] = useState<RepeatBinaryState | null>(
-    null,
-  );
-
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const pendingActionsRef = useRef<Array<() => void>>([]);
   const historyCounterRef = useRef(0);
   const keypadStateRef = useRef(keypadState);
-  const repeatBinaryRef = useRef(repeatBinary);
+  const repeatBinaryRef = useRef<RepeatBinaryState | null>(null);
 
-  useEffect(() => {
-    keypadStateRef.current = keypadState;
-  }, [keypadState]);
-
-  useEffect(() => {
-    repeatBinaryRef.current = repeatBinary;
-  }, [repeatBinary]);
-
-  useEffect(() => {
-    return () => {
-      abortControllerRef.current?.abort();
-    };
+  const cancelCalculation = useCallback(() => {
+    const controller = abortControllerRef.current;
+    abortControllerRef.current = null;
+    pendingActionsRef.current = [];
+    controller?.abort();
   }, []);
 
-  const appendHistory = useCallback((res: CalculateResponse) => {
-    historyCounterRef.current += 1;
-    const entry = createHistoryEntry(res, `hist-${historyCounterRef.current}`);
-    setHistory((prev) => [entry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
+  useEffect(() => cancelCalculation, [cancelCalculation]);
+
+  const updateKeypad = useCallback((next: KeypadState) => {
+    keypadStateRef.current = next;
+    setKeypadState(next);
   }, []);
+
+  const enqueueKeypadAction = useCallback((action: () => void) => {
+    if (abortControllerRef.current) {
+      pendingActionsRef.current.push(action);
+      return;
+    }
+    action();
+  }, []);
+
+  const editKeypad = useCallback(
+    (edit: (state: KeypadState) => KeypadState) => {
+      enqueueKeypadAction(() => {
+        setKeypadErrorCode(null);
+        updateKeypad(edit(keypadStateRef.current));
+      });
+    },
+    [enqueueKeypadAction, updateKeypad],
+  );
+
+  const handleDigit = useCallback((digit: string) => {
+    editKeypad((state) => inputDigit(state, digit));
+  }, [editKeypad]);
+
+  const handleDecimal = useCallback(() => editKeypad(inputDecimal), [editKeypad]);
+  const handleToggleSign = useCallback(() => editKeypad(toggleSign), [editKeypad]);
+  const handleBackspace = useCallback(() => editKeypad(backspace), [editKeypad]);
+
+  const handleClear = useCallback(() => {
+    cancelCalculation();
+    setIsLoading(false);
+    setKeypadErrorCode(null);
+    repeatBinaryRef.current = null;
+    updateKeypad(clearAll());
+  }, [cancelCalculation, updateKeypad]);
+
+  const reportKeypadError = useCallback((code: string, message: string) => {
+    setKeypadErrorCode(code);
+    updateKeypad({ ...keypadStateRef.current, error: message });
+  }, [updateKeypad]);
+
+  const readOperand = useCallback((state: KeypadState) => {
+    setKeypadErrorCode(null);
+    const parsed = parseKeypadInput(state.currentInput);
+    if (parsed.ok) return parsed.value;
+    reportKeypadError('INVALID_INPUT', parsed.error);
+    return null;
+  }, [reportKeypadError]);
 
   const executeCalculation = useCallback(
-    async (payload: CalculateRequest): Promise<CalculateResponse | null> => {
-      abortControllerRef.current?.abort();
+    async (payload: CalculateRequest, onSuccess: (res: CalculateResponse) => void) => {
       const controller = new AbortController();
       abortControllerRef.current = controller;
       setIsLoading(true);
 
       try {
         const res = await calculate(payload, { signal: controller.signal });
-        if (abortControllerRef.current === controller) {
-          setIsLoading(false);
-        }
-        return res;
+        if (abortControllerRef.current !== controller) return;
+
+        onSuccess(res);
+        historyCounterRef.current += 1;
+        const entry = createHistoryEntry(res, 'hist-' + historyCounterRef.current);
+        setHistory((prev) => [entry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
       } catch (error) {
-        if (isAbortError(error)) {
-          return null;
+        if (abortControllerRef.current !== controller) return;
+
+        // A failed operation leaves the current operands available for correction.
+        pendingActionsRef.current = [];
+        if (error instanceof CalculatorApiError) {
+          reportKeypadError(error.code, error.message);
+        } else if (!isAbortError(error)) {
+          reportKeypadError('ERROR', 'Unable to complete the calculation. Please try again.');
         }
+      } finally {
         if (abortControllerRef.current === controller) {
-          setIsLoading(false);
+          abortControllerRef.current = null;
+          while (!abortControllerRef.current && pendingActionsRef.current.length > 0) {
+            pendingActionsRef.current.shift()?.();
+          }
+          setIsLoading(abortControllerRef.current !== null);
         }
-        throw error;
       }
     },
-    [],
+    [reportKeypadError],
   );
 
-  const handleDigit = useCallback((digit: string) => {
-    setKeypadErrorCode(null);
-    setKeypadState((prev) => inputDigit(prev, digit));
-  }, []);
-
-  const handleDecimal = useCallback(() => {
-    setKeypadErrorCode(null);
-    setKeypadState((prev) => inputDecimal(prev));
-  }, []);
-
-  const handleToggleSign = useCallback(() => {
-    setKeypadErrorCode(null);
-    setKeypadState((prev) => toggleSign(prev));
-  }, []);
-
-  const handleBackspace = useCallback(() => {
-    setKeypadErrorCode(null);
-    setKeypadState((prev) => backspace(prev));
-  }, []);
-
-  const handleClear = useCallback(() => {
-    abortControllerRef.current?.abort();
-    setIsLoading(false);
-    setKeypadErrorCode(null);
-    setRepeatBinary(null);
-    setKeypadState(clearAll());
-  }, []);
-
-  const reportKeypadError = useCallback((error: unknown) => {
-    if (error instanceof CalculatorApiError) {
-      setKeypadErrorCode(error.code);
-      setKeypadState((prev) => ({ ...prev, error: error.message }));
-      return;
-    }
-    setKeypadErrorCode('ERROR');
-    setKeypadState((prev) => ({
-      ...prev,
-      error: 'Unable to complete the calculation. Please try again.',
-    }));
-  }, []);
-
-  const handleBinaryOp = useCallback(
-    async (op: BinaryOperation) => {
+  const handleBinaryOp = useCallback((op: BinaryOperation) => {
+    enqueueKeypadAction(() => {
       const current = keypadStateRef.current;
-      setKeypadErrorCode(null);
-
-      if (current.pendingOp !== null && current.waitingForSecondOperand) {
-        setKeypadState((prev) => switchPendingOperator(prev, op));
+      if (current.waitingForSecondOperand) {
+        setKeypadErrorCode(null);
+        updateKeypad(switchPendingOperator(current, op));
         return;
       }
 
-      if (
-        current.pendingOp !== null &&
-        !current.waitingForSecondOperand &&
-        current.firstOperand !== null
-      ) {
-        const secondVal = parseKeypadInput(current.currentInput);
-        try {
-          const res = await executeCalculation({
-            operation: current.pendingOp,
-            a: current.firstOperand,
-            b: secondVal,
-          });
-          if (!res) return;
-          setRepeatBinary(null);
-          setKeypadState(applyChainedOperatorSuccess(res, op));
-          appendHistory(res);
-        } catch (error) {
-          reportKeypadError(error);
-        }
-        return;
-      }
+      const operand = readOperand(current);
+      if (operand === null) return;
 
-      setRepeatBinary(null);
-      setKeypadState((prev) => stageBinaryOperator(prev, op));
-    },
-    [appendHistory, executeCalculation, reportKeypadError],
-  );
-
-  const handleSqrt = useCallback(async () => {
-    const current = keypadStateRef.current;
-    setKeypadErrorCode(null);
-    const operand = parseKeypadInput(current.currentInput);
-
-    try {
-      const res = await executeCalculation({
-        operation: 'sqrt',
-        a: operand,
-      });
-      if (!res) return;
-      if (current.pendingOp === null) {
-        setRepeatBinary(null);
-      }
-      setKeypadState((prev) => applySqrtSuccess(prev, res));
-      appendHistory(res);
-    } catch (error) {
-      reportKeypadError(error);
-    }
-  }, [appendHistory, executeCalculation, reportKeypadError]);
-
-  const handlePercentage = useCallback(async () => {
-    const current = keypadStateRef.current;
-    setKeypadErrorCode(null);
-    const currentVal = parseKeypadInput(current.currentInput);
-    const isContextualBinary =
-      current.pendingOp !== null && current.firstOperand !== null;
-
-    const payload: CalculateRequest = isContextualBinary
-      ? {
-          operation: 'percentage',
-          a: current.firstOperand!,
-          b: currentVal,
-        }
-      : {
-          operation: 'percentage',
-          a: currentVal,
-        };
-
-    try {
-      const res = await executeCalculation(payload);
-      if (!res) return;
-      if (!isContextualBinary) {
-        setRepeatBinary(null);
-      }
-      setKeypadState((prev) =>
-        applyPercentageSuccess(prev, res, isContextualBinary),
-      );
-      appendHistory(res);
-    } catch (error) {
-      reportKeypadError(error);
-    }
-  }, [appendHistory, executeCalculation, reportKeypadError]);
-
-  const handleEquals = useCallback(async () => {
-    const current = keypadStateRef.current;
-    setKeypadErrorCode(null);
-
-    if (current.pendingOp !== null && current.firstOperand !== null) {
-      const secondVal = parseKeypadInput(current.currentInput);
-      const op = current.pendingOp;
-      try {
-        const res = await executeCalculation({
-          operation: op,
+      if (current.pendingOp !== null && current.firstOperand !== null) {
+        void executeCalculation({
+          operation: current.pendingOp,
           a: current.firstOperand,
-          b: secondVal,
+          b: operand,
+        }, (res) => {
+          repeatBinaryRef.current = null;
+          updateKeypad(applyChainedOperatorSuccess(res, op));
         });
-        if (!res) return;
-        setRepeatBinary({ operation: op, b: secondVal });
-        setKeypadState(applyEqualsSuccess(res));
-        appendHistory(res);
-      } catch (error) {
-        reportKeypadError(error);
+        return;
       }
-      return;
-    }
 
-    const repeat = repeatBinaryRef.current;
-    if (repeat && current.justEvaluated) {
-      const firstVal = parseKeypadInput(current.currentInput);
-      try {
-        const res = await executeCalculation({
-          operation: repeat.operation,
-          a: firstVal,
-          b: repeat.b,
+      repeatBinaryRef.current = null;
+      updateKeypad(stageBinaryOperator(op, operand));
+    });
+  }, [enqueueKeypadAction, executeCalculation, readOperand, updateKeypad]);
+
+  const handleUnary = useCallback((operation: 'sqrt' | 'percentage') => {
+    enqueueKeypadAction(() => {
+      const current = keypadStateRef.current;
+      const operand = readOperand(current);
+      if (operand === null) return;
+
+      const base = operation === 'percentage' ? current.firstOperand : null;
+      const payload = base === null
+        ? { operation, a: operand }
+        : { operation, a: base, b: operand };
+
+      void executeCalculation(payload, (res) => {
+        if (current.pendingOp === null) repeatBinaryRef.current = null;
+        const next = operation === 'sqrt'
+          ? applySqrtSuccess(current, res)
+          : applyPercentageSuccess(current, res, base !== null);
+        updateKeypad(next);
+      });
+    });
+  }, [enqueueKeypadAction, executeCalculation, readOperand, updateKeypad]);
+
+  const handleEquals = useCallback(() => {
+    enqueueKeypadAction(() => {
+      const current = keypadStateRef.current;
+      const { pendingOp, firstOperand } = current;
+      const repeat = current.justEvaluated ? repeatBinaryRef.current : null;
+
+      if (pendingOp !== null && firstOperand !== null) {
+        const operand = readOperand(current);
+        if (operand === null) return;
+
+        void executeCalculation({ operation: pendingOp, a: firstOperand, b: operand }, (res) => {
+          repeatBinaryRef.current = { operation: pendingOp, b: operand };
+          updateKeypad(applyEqualsSuccess(res));
         });
-        if (!res) return;
-        setKeypadState(applyEqualsSuccess(res));
-        appendHistory(res);
-      } catch (error) {
-        reportKeypadError(error);
+      } else if (repeat) {
+        const operand = readOperand(current);
+        if (operand === null) return;
+
+        void executeCalculation({ ...repeat, a: operand }, (res) => {
+          updateKeypad(applyEqualsSuccess(res));
+        });
       }
-    }
-  }, [appendHistory, executeCalculation, reportKeypadError]);
+    });
+  }, [enqueueKeypadAction, executeCalculation, readOperand, updateKeypad]);
 
   const handleRecallHistory = useCallback((value: number) => {
-    setKeypadErrorCode(null);
-    setKeypadState((prev) => recallValue(prev, value));
-  }, []);
+    editKeypad((state) => recallValue(state, value));
+  }, [editKeypad]);
 
   const handleClearHistory = useCallback(() => {
     setHistory([]);
@@ -314,42 +263,42 @@ export function App() {
       }
       if (key === '+') {
         event.preventDefault();
-        void handleBinaryOp('add');
+        handleBinaryOp('add');
         return;
       }
       if (key === '-') {
         event.preventDefault();
-        void handleBinaryOp('subtract');
+        handleBinaryOp('subtract');
         return;
       }
       if (key === '*') {
         event.preventDefault();
-        void handleBinaryOp('multiply');
+        handleBinaryOp('multiply');
         return;
       }
       if (key === '/') {
         event.preventDefault();
-        void handleBinaryOp('divide');
+        handleBinaryOp('divide');
         return;
       }
       if (key === '^') {
         event.preventDefault();
-        void handleBinaryOp('power');
+        handleBinaryOp('power');
         return;
       }
       if (key === '%') {
         event.preventDefault();
-        void handlePercentage();
+        handleUnary('percentage');
         return;
       }
       if (key === 'r' || key === 'R') {
         event.preventDefault();
-        void handleSqrt();
+        handleUnary('sqrt');
         return;
       }
       if (key === '=') {
         event.preventDefault();
-        void handleEquals();
+        handleEquals();
         return;
       }
       if (key === 'Enter') {
@@ -358,7 +307,7 @@ export function App() {
           (target.tagName === 'BUTTON' || target.tagName === 'A');
         if (!isNativeInteractive) {
           event.preventDefault();
-          void handleEquals();
+          handleEquals();
         }
         return;
       }
@@ -384,8 +333,7 @@ export function App() {
     handleDecimal,
     handleDigit,
     handleEquals,
-    handlePercentage,
-    handleSqrt,
+    handleUnary,
   ]);
 
   return (
@@ -423,10 +371,10 @@ export function App() {
             onToggleSign={handleToggleSign}
             onBackspace={handleBackspace}
             onClear={handleClear}
-            onBinaryOp={(op) => void handleBinaryOp(op)}
-            onSqrt={() => void handleSqrt()}
-            onPercentage={() => void handlePercentage()}
-            onEquals={() => void handleEquals()}
+            onBinaryOp={handleBinaryOp}
+            onSqrt={() => handleUnary('sqrt')}
+            onPercentage={() => handleUnary('percentage')}
+            onEquals={handleEquals}
           />
         </main>
 
