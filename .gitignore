@@ -1,0 +1,14 @@
+node_modules/
+frontend/dist/
+frontend/coverage/
+backend/coverage.out
+backend/coverage.html
+backend/bin/
+*.exe
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.agents/
+skills-lock.json
