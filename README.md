@@ -1,18 +1,17 @@
 # Sezzle Calculator
 
-A full-stack arithmetic calculator built with a **Go REST API microservice** (`backend/`) and a **React + TypeScript frontend** (`frontend/`). Every arithmetic operation is evaluated on the backend over JSON/HTTP, paired with an accessible Braun ET66-inspired interface supporting both tactile keypad entry and structured form submission.
+A full-stack arithmetic calculator built with a **Go REST API microservice** (`backend/`) and a **React + TypeScript frontend** (`frontend/`). Every arithmetic operation is evaluated on the backend over JSON/HTTP, paired with an accessible Braun ET66-inspired keypad interface.
 
 ## Features
 
 - **All 7 Arithmetic Operations**:
   - Core: `add` (`+`), `subtract` (`−`), `multiply` (`×`), `divide` (`÷`)
   - Advanced: `power` (`^`), `sqrt` (`√`), `percentage` (`%` — unary `a / 100` or binary `(a / 100) * b`)
-- **Dual Input Modes**:
-  - **Keypad Mode**: Classic calculator workflow with operator chaining, repeat `=` evaluation, unary `√`, contextual `%` (e.g., `200 + 15%` evaluates `15% of 200` -> `30` before `+`), sign toggle (`±`), backspace (`⌫`), and all-clear (`AC`).
-  - **Form Mode**: Explicit operand inputs, operation selector, live expression preview, inline strict validation, and server error feedback.
-- **Session History Tape**: Stores up to 50 recent calculations with one-click value recall into either Keypad or Form mode and a Clear action.
-- **Keyboard Shortcuts (Keypad Mode)**: `0–9`, `.`, `+`, `-`, `*`, `/`, `^`, `%`, `r` (`√`), `=` / `Enter`, `Backspace`, `Esc`.
-- **Accessible & Responsive UI**: Works on desktop and mobile viewports with `>= 48px` touch targets, keyboard tab navigation (`ArrowLeft`/`ArrowRight` between mode tabs), `aria-live="polite"` result announcements, and `role="alert"` error banners.
+- **Calculator Keypad & Keyboard Input**:
+  - Classic calculator workflow with operator chaining, repeat `=` evaluation, unary `√`, contextual `%` (e.g., `200 + 15%` evaluates `15% of 200` -> `30` before `+`), sign toggle (`±`), backspace (`⌫`), and all-clear (`AC`).
+  - Full physical keyboard support (`0–9`, `.`, `+`, `-`, `*`, `/`, `^`, `%`, `r` for `√`, `=` / `Enter`, `Backspace`, `Esc`).
+- **Session History Tape**: Stores up to 50 recent calculations with one-click value recall into the active calculation and a Clear action.
+- **Accessible & Responsive UI**: Works on desktop and mobile viewports with `>= 48px` touch targets, `aria-live="polite"` result announcements, and `role="alert"` error banners.
 
 ## Tech Stack
 
@@ -41,7 +40,7 @@ sezzle-calculator/
 │   ├── src/
 │   │   ├── api/                 # Typed fetch client & tests
 │   │   ├── calculator/          # Pure keypad state machine, number parser & tests
-│   │   ├── components/          # Display, Keypad, Form, HistoryTape
+│   │   ├── components/          # Display, Keypad, HistoryTape
 │   │   ├── styles/              # Design tokens & responsive layout CSS
 │   │   ├── App.tsx              # Root workbench & keyboard/API integration
 │   │   └── App.test.tsx
@@ -249,7 +248,7 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/calculate \
    - `divide` by `0` (`0` or `-0`), `sqrt(a < 0)`, `0 ^ (b < 0)`, and `(a < 0) ^ (non-integer b)` are rejected with HTTP `422` (`DIVISION_BY_ZERO` / `DOMAIN_ERROR`) rather than returning `NaN`/`Inf` or complex numbers.
    - Any calculation producing `Inf` or `NaN` returns `422 OVERFLOW`.
 3. **Unary vs. Binary Percentage**:
-   `percentage` supports both unary (`b` omitted -> `a / 100`, formatted as `"{a}%"`) and binary (`b` provided -> `(a / 100) * b`, formatted as `"{b}% of {a}"`), supporting both standalone `%` presses and contextual chains like `200 + 15%` in Keypad mode.
+   `percentage` supports both unary (`b` omitted -> `a / 100`, formatted as `"{a}%"`) and binary (`b` provided -> `(a / 100) * b`, formatted as `"{b}% of {a}"`), supporting both standalone `%` presses and contextual chains like `200 + 15%` in the keypad.
 4. **Zero External Go Dependencies**:
    Built entirely with Go's standard library (`net/http` method/path routing in Go 1.22+, `log/slog` structured JSON logs, `math/big`, `encoding/json`) to keep supply-chain surface and binary size minimal.
 5. **Strict Request Decoding & Status Semantics**:
@@ -257,7 +256,7 @@ curl -s -X POST http://127.0.0.1:8080/api/v1/calculate \
 6. **Hardened Single-Container Deployment**:
    The `Dockerfile` compiles the frontend assets and a static Go binary (`CGO_ENABLED=0`) into `gcr.io/distroless/static-debian12:nonroot`. `compose.yml` binds `127.0.0.1:8080`, runs with a `read_only` root filesystem, drops all Linux capabilities (`cap_drop: ALL`), sets `no-new-privileges:true`, and uses the binary's built-in `-healthcheck` flag so no `curl` or shell is needed in the runtime image.
 7. **Braun ET66-Inspired Accessible Frontend**:
-   Uses a high-contrast light chassis with a dark `#131b24` readout (`IBM Plex Sans` & `IBM Plex Mono`), `>= 48px` tap targets, `aria-live="polite"` output readout, `role="alert"` error banners, and explicit strict decimal validation before dispatching API calls.
+   Uses a high-contrast light chassis with a dark `#131b24` readout (`IBM Plex Sans` & `IBM Plex Mono`), `>= 48px` tap targets, `aria-live="polite"` output readout, and `role="alert"` error banners backed by server-side validation.
 
 ## Testing, Linting & Coverage
 
@@ -303,21 +302,20 @@ npm run test:coverage
 
 - `npm run typecheck` (`tsc -b --noEmit`): passed (0 errors)
 - `npm run lint` (`eslint .`): passed (0 errors)
-- `npm run build` (`tsc -b && vite build`): passed (`36 modules transformed`, `dist/index.html` 0.77 kB, CSS 11.67 kB, JS 245.74 kB)
-- `npm run test:coverage` (`vitest run --coverage`): **3 test files passed (14 tests passed)**
-  - `src/calculator/state.test.ts`: 5 passed
+- `npm run build` (`tsc -b && vite build`): passed (`35 modules transformed`, `dist/index.html` 0.77 kB, CSS 8.66 kB, JS 239.45 kB)
+- `npm run test:coverage` (`vitest run --coverage`): **3 test files passed (13 tests passed)**
+  - `src/calculator/state.test.ts`: 4 passed
   - `src/api/calculatorApi.test.ts`: 5 passed
   - `src/App.test.tsx`: 4 passed
 
 | File | % Stmts | % Branch | % Funcs | % Lines |
 | --- | --- | --- | --- | --- |
-| **All files** | **88.28** | **84.59** | **83.07** | **88.28** |
-| `src/App.tsx` | 84.37 | 79.48 | 77.77 | 84.37 |
+| **All files** | **88.74** | **83.79** | **91.83** | **88.74** |
+| `src/App.tsx` | 83.96 | 79.12 | 100.00 | 83.96 |
 | `src/api/calculatorApi.ts` | 98.13 | 97.50 | 100.00 | 98.13 |
-| `src/calculator/state.ts` | 83.87 | 80.00 | 100.00 | 83.87 |
+| `src/calculator/state.ts` | 82.20 | 76.66 | 100.00 | 82.20 |
 | `src/components/CalculatorDisplay.tsx` | 100.00 | 87.50 | 100.00 | 100.00 |
-| `src/components/CalculatorForm.tsx` | 86.63 | 87.71 | 91.66 | 86.63 |
-| `src/components/CalculatorKeypad.tsx` | 100.00 | 100.00 | 50.00 | 100.00 |
+| `src/components/CalculatorKeypad.tsx` | 100.00 | 100.00 | 75.00 | 100.00 |
 | `src/components/HistoryTape.tsx` | 100.00 | 100.00 | 100.00 | 100.00 |
 
 ## Prompt History

@@ -42,3 +42,9 @@ Coordinate the work in structured phases with clear ownership:
    - Create and maintain `prompts.md` in the repository root containing the actual user prompts (this initial prompt included), cleanly formatted by turn/timestamp, and reference `prompts.md` from `README.md`.
    - Organize the repository with a clean `.gitignore` and logical, readable Git commits. Note in your final summary whether `assignment.md` was left untracked or excluded so I can decide before pushing.
 ```
+
+## Turn 2 — `2026-11-29 22:20:31 +03:00`
+
+```text
+Is there a reasonfor the Form input? There were no requirements in the assignment.md and I don't think it is intuitive. If there is no rationale please remove it. Also, the shortcuts explanation under the calculator is unneccesary, remove it.
+```
